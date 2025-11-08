@@ -1,10 +1,5 @@
 //--------------------------------------------------------------------------------------
 // File: SpriteBatch.h
-//
-// Copyright (c) Microsoft Corporation.
-// Licensed under the MIT License.
-//
-// http://go.microsoft.com/fwlink/?LinkId=248929
 //--------------------------------------------------------------------------------------
 
 #pragma once
@@ -19,9 +14,19 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <wrl/client.h>
 
 #include <DirectXMath.h>
 #include <DirectXColors.h>
+
+// ? YEN?: Forward declarations
+namespace DirectX
+{
+    class CommonStates;
+
+    template<typename T>
+    class ConstantBuffer;
+}
 
 #ifndef DIRECTX_TOOLKIT_API
 #ifdef DIRECTX_TOOLKIT_EXPORT
@@ -40,7 +45,6 @@
 #define DIRECTX_TOOLKIT_API
 #endif
 #endif
-
 
 namespace DirectX
 {
@@ -135,12 +139,43 @@ namespace DirectX
             // Set viewport for sprite transformation
             DIRECTX_TOOLKIT_API void __cdecl SetViewport(const D3D11_VIEWPORT& viewPort);
 
-        private:
-            // Private implementation.
-            struct Impl;
+            // ? YEN?: Public DeviceResources ve ContextResources tan?mlar?
+            struct DeviceResources
+            {
+                Microsoft::WRL::ComPtr<ID3D11VertexShader> vertexShader;
+                Microsoft::WRL::ComPtr<ID3D11PixelShader> pixelShader;
+                Microsoft::WRL::ComPtr<ID3D11InputLayout> inputLayout;
+                Microsoft::WRL::ComPtr<ID3D11Buffer> indexBuffer;
 
+                // NOT: CommonStates bir s?n?f, burada sadece pointer tutuyoruz
+                // Gerçek tan?m SpriteBatch.cpp içinde
+                void* stateObjectsPtr;  // CommonStates* olarak cast edilebilir
+            };
+
+            struct ContextResources
+            {
+            #if defined(_XBOX_ONE) && defined(_TITLE)
+                Microsoft::WRL::ComPtr<ID3D11DeviceContextX> deviceContext;
+            #else
+                Microsoft::WRL::ComPtr<ID3D11DeviceContext> deviceContext;
+            #endif
+
+                Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer;
+
+                void* constantBufferPtr;  // ConstantBuffer<XMMATRIX>* olarak cast edilebilir
+
+                size_t vertexBufferPosition;
+                bool inImmediateMode;
+            };
+
+            // ? YEN?: DeviceResources ve ContextResources eri?im fonksiyonlar?
+            DIRECTX_TOOLKIT_API DeviceResources* GetDeviceResources() const;
+            DIRECTX_TOOLKIT_API ContextResources* GetContextResources() const;
+
+            struct Impl;
             std::unique_ptr<Impl> pImpl;
 
+        private:
             DIRECTX_TOOLKIT_API static const XMMATRIX MatrixIdentity;
             DIRECTX_TOOLKIT_API static const XMFLOAT2 Float2Zero;
         };

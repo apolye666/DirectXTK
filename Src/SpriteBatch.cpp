@@ -108,7 +108,50 @@ public:
 
     bool mSetViewport;
     D3D11_VIEWPORT mViewPort;
+    // Per-device and per-context data.
+    struct ContextResources
+    {
+        ContextResources(_In_ ID3D11DeviceContext* deviceContext);
 
+    #if defined(_XBOX_ONE) && defined(_TITLE)
+        ComPtr<ID3D11DeviceContextX> deviceContext;
+    #else
+        ComPtr<ID3D11DeviceContext> deviceContext;
+    #endif
+
+        ComPtr<ID3D11Buffer> vertexBuffer;
+
+        ConstantBuffer<XMMATRIX> constantBuffer;
+
+        size_t vertexBufferPosition;
+
+        bool inImmediateMode;
+
+    private:
+        void CreateVertexBuffer();
+    };
+
+    struct DeviceResources
+    {
+        DeviceResources(_In_ ID3D11Device* device);
+
+        ComPtr<ID3D11VertexShader> vertexShader;
+        ComPtr<ID3D11PixelShader> pixelShader;
+        ComPtr<ID3D11InputLayout> inputLayout;
+        ComPtr<ID3D11Buffer> indexBuffer;
+
+        CommonStates stateObjects;
+
+    private:
+        void CreateShaders(_In_ ID3D11Device* device);
+        void CreateIndexBuffer(_In_ ID3D11Device* device);
+
+        static std::vector<short> CreateIndexValues();
+    };
+
+    std::shared_ptr<ContextResources> mContextResources;
+
+    std::shared_ptr<DeviceResources> mDeviceResources;
 private:
     // Implementation helper methods.
     void GrowSpriteQueue();
@@ -169,52 +212,15 @@ private:
 
 
     // Only one of these helpers is allocated per D3D device, even if there are multiple SpriteBatch instances.
-    struct DeviceResources
-    {
-        DeviceResources(_In_ ID3D11Device* device);
 
-        ComPtr<ID3D11VertexShader> vertexShader;
-        ComPtr<ID3D11PixelShader> pixelShader;
-        ComPtr<ID3D11InputLayout> inputLayout;
-        ComPtr<ID3D11Buffer> indexBuffer;
-
-        CommonStates stateObjects;
-
-    private:
-        void CreateShaders(_In_ ID3D11Device* device);
-        void CreateIndexBuffer(_In_ ID3D11Device* device);
-
-        static std::vector<short> CreateIndexValues();
-    };
 
 
     // Only one of these helpers is allocated per D3D device context, even if there are multiple SpriteBatch instances.
-    struct ContextResources
-    {
-        ContextResources(_In_ ID3D11DeviceContext* deviceContext);
-
-#if defined(_XBOX_ONE) && defined(_TITLE)
-        ComPtr<ID3D11DeviceContextX> deviceContext;
-#else
-        ComPtr<ID3D11DeviceContext> deviceContext;
-#endif
-
-        ComPtr<ID3D11Buffer> vertexBuffer;
-
-        ConstantBuffer<XMMATRIX> constantBuffer;
-
-        size_t vertexBufferPosition;
-
-        bool inImmediateMode;
-
-    private:
-        void CreateVertexBuffer();
-    };
+    
 
 
-    // Per-device and per-context data.
-    std::shared_ptr<DeviceResources> mDeviceResources;
-    std::shared_ptr<ContextResources> mContextResources;
+    
+  
 
     static SharedResourcePool<ID3D11Device*, DeviceResources> deviceResourcesPool;
     static SharedResourcePool<ID3D11DeviceContext*, ContextResources> contextResourcesPool;
@@ -1191,4 +1197,42 @@ void SpriteBatch::SetViewport(const D3D11_VIEWPORT& viewPort)
 {
     pImpl->mSetViewport = true;
     pImpl->mViewPort = viewPort;
+}
+
+SpriteBatch::DeviceResources* SpriteBatch::GetDeviceResources() const
+{
+    if (!pImpl || !pImpl->mDeviceResources)
+        return nullptr;
+
+    // Impl::DeviceResources'ten public DeviceResources'e kopyala
+    static thread_local SpriteBatch::DeviceResources publicResources;
+
+    auto& implResources = pImpl->mDeviceResources;
+
+    publicResources.vertexShader = implResources->vertexShader;
+    publicResources.pixelShader = implResources->pixelShader;
+    publicResources.inputLayout = implResources->inputLayout;
+    publicResources.indexBuffer = implResources->indexBuffer;
+    publicResources.stateObjectsPtr = &implResources->stateObjects;
+
+    return &publicResources;
+}
+
+SpriteBatch::ContextResources* SpriteBatch::GetContextResources() const
+{
+    if (!pImpl || !pImpl->mContextResources)
+        return nullptr;
+
+    // Impl::ContextResources'ten public ContextResources'e kopyala
+    static thread_local SpriteBatch::ContextResources publicResources;
+
+    auto& implResources = pImpl->mContextResources;
+
+    publicResources.deviceContext = implResources->deviceContext;
+    publicResources.vertexBuffer = implResources->vertexBuffer;
+    publicResources.constantBufferPtr = &implResources->constantBuffer;
+    publicResources.vertexBufferPosition = implResources->vertexBufferPosition;
+    publicResources.inImmediateMode = implResources->inImmediateMode;
+
+    return &publicResources;
 }
