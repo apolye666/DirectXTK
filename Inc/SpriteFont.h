@@ -103,6 +103,14 @@ namespace DirectX
                 FXMVECTOR position,
                 bool ignoreWhitespace = true) const;
 
+            DIRECTX_TOOLKIT_API void XM_CALLCONV DrawStringFast(
+                _In_ SpriteBatch* spriteBatch,
+                _In_z_ wchar_t const* text,
+                XMFLOAT2 const& position,
+                FXMVECTOR color = Colors::White,
+                float scale = 1.0f,
+                float layerDepth = 0.0f) const;
+
             // UTF-8
             DIRECTX_TOOLKIT_API void XM_CALLCONV DrawString(
                 _In_ SpriteBatch* spriteBatch,

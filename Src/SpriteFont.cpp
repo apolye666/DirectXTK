@@ -41,6 +41,12 @@ public:
 
     Glyph const* FindGlyph(wchar_t character) const;
 
+    static constexpr size_t GLYPH_CACHE_SIZE = 512;
+    mutable Glyph const* glyphCache[GLYPH_CACHE_SIZE];
+    mutable bool glyphCacheInitialized;
+
+    void InitGlyphCache() const;
+
     void SetDefaultCharacter(wchar_t character);
 
     template<typename TAction>
@@ -101,8 +107,10 @@ SpriteFont::Impl::Impl(
     bool forceSRGB) noexcept(false) :
     defaultGlyph(nullptr),
     lineSpacing(0),
-    utfBufferSize(0)
+    utfBufferSize(0),
+    glyphCacheInitialized(false)
 {
+    memset(glyphCache, 0, sizeof(glyphCache));
     if (!device || !reader)
         throw std::invalid_argument("Direct3D device is null");
 
@@ -175,8 +183,10 @@ SpriteFont::Impl::Impl(
     glyphs(iglyphs, iglyphs + glyphCount),
     defaultGlyph(nullptr),
     lineSpacing(ilineSpacing),
-    utfBufferSize(0)
+    utfBufferSize(0),
+    glyphCacheInitialized(false)
 {
+    memset(glyphCache, 0, sizeof(glyphCache));
     if (!itexture || !iglyphs)
     {
         throw std::invalid_argument("Sprite sheet texture required");
@@ -195,6 +205,23 @@ SpriteFont::Impl::Impl(
     }
 }
 
+void SpriteFont::Impl::InitGlyphCache() const
+{
+    if (glyphCacheInitialized)
+        return;
+
+ 
+    for (const auto& glyph : glyphs)
+    {
+        if (glyph.Character < GLYPH_CACHE_SIZE)
+        {
+            glyphCache[glyph.Character] = &glyph;
+        }
+    }
+
+    glyphCacheInitialized = true;
+}
+
 
 // Looks up the requested glyph, falling back to the default character if it is not in the font.
 SpriteFont::Glyph const* SpriteFont::Impl::FindGlyph(wchar_t character) const
@@ -202,6 +229,18 @@ SpriteFont::Glyph const* SpriteFont::Impl::FindGlyph(wchar_t character) const
     // Rather than use std::lower_bound (which includes a slow debug path when built for _DEBUG),
     // we implement a binary search inline to ensure sufficient Debug build performance to be useful
     // for text-heavy applications.
+
+    if (!glyphCacheInitialized)
+    {
+        InitGlyphCache();
+    }
+
+    if (character < GLYPH_CACHE_SIZE)
+    {
+        Glyph const* cached = glyphCache[character];
+        if (cached)
+            return cached;
+    }
 
     size_t lower = 0;
     size_t higher = glyphs.size() - 1;
@@ -230,6 +269,7 @@ SpriteFont::Glyph const* SpriteFont::Impl::FindGlyph(wchar_t character) const
                     return &glyphs[index];
                 }
             }
+            break;
         }
         index = lower + ((higher - lower) / 2);
     }
@@ -407,6 +447,63 @@ SpriteFont::SpriteFont(ID3D11ShaderResourceView* texture, Glyph const* glyphs, s
 SpriteFont::SpriteFont(SpriteFont&&) noexcept = default;
 SpriteFont& SpriteFont::operator= (SpriteFont&&) noexcept = default;
 SpriteFont::~SpriteFont() = default;
+
+void XM_CALLCONV SpriteFont::DrawStringFast(
+    _In_ SpriteBatch* spriteBatch,
+    _In_z_ wchar_t const* text,
+    XMFLOAT2 const& position,
+    FXMVECTOR color,
+    float scale,
+    float layerDepth) const
+{
+    if (!text || !*text)
+        return;
+
+    float x = position.x;
+    float y = position.y;
+
+    ID3D11ShaderResourceView* texture = pImpl->texture.Get();
+
+    for (; *text; text++)
+    {
+        const wchar_t character = *text;
+
+        if (character == '\r')
+            continue;
+
+        if (character == '\n')
+        {
+            x = position.x;
+            y += pImpl->lineSpacing * scale;
+            continue;
+        }
+
+        auto glyph = pImpl->FindGlyph(character);
+
+        x += glyph->XOffset * scale;
+
+        if (x < position.x)
+            x = position.x;
+
+    
+        const float glyphWidth = static_cast<float>(glyph->Subrect.right - glyph->Subrect.left);
+        const float glyphHeight = static_cast<float>(glyph->Subrect.bottom - glyph->Subrect.top);
+
+        if (glyphWidth > 1 || glyphHeight > 1)
+        {
+         
+            XMFLOAT2 glyphPos(x, y + glyph->YOffset * scale);
+            spriteBatch->Draw(texture, glyphPos, &glyph->Subrect, color,
+                0.0f,            
+                XMFLOAT2(0, 0),  
+                scale,
+                SpriteEffects_None,
+                layerDepth);
+        }
+
+        x += (glyphWidth + glyph->XAdvance) * scale;
+    }
+}
 
 
 // Wide-character / UTF-16LE
